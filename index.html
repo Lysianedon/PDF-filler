@@ -29,7 +29,13 @@
   header{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--border);flex-wrap:wrap}
   header h1{font-size:15px;margin:0 14px 0 0;font-weight:600;display:flex;align-items:center;gap:8px}
   header .spacer{flex:1}
-  header .docname{color:var(--muted);font-size:13px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  header .docname{display:flex;align-items:center;gap:0;border:1px solid transparent;border-radius:8px;padding:0 8px 0 4px;transition:border-color .15s,background .15s}
+  header .docname:hover{border-color:var(--border)}
+  header .docname:focus-within{border-color:var(--accent);background:#fff;box-shadow:0 0 0 3px var(--accent-soft)}
+  header .docname svg{flex:none;color:var(--muted);margin-right:4px}
+  header .docname input{border:none;background:transparent;padding:6px 0;width:220px;font:inherit;font-weight:500;color:var(--text);outline:none;min-width:60px}
+  header .docname input:disabled{color:var(--muted)}
+  header .docname .ext{color:var(--muted);font-size:13px}
 
   main{flex:1;display:flex;min-height:0}
   /* left tools */
@@ -118,7 +124,11 @@
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
     <span>Rétablir</span>
   </button>
-  <span class="docname" id="docname"></span>
+  <label class="docname" title="Nom du fichier exporté : cliquez pour le modifier">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+    <input type="text" id="docname" placeholder="Nom du fichier" spellcheck="false" autocomplete="off" disabled aria-label="Nom du fichier">
+    <span class="ext">.pdf</span>
+  </label>
   <span class="spacer"></span>
   <button id="btnZoomOut" title="Zoom arrière">−</button>
   <span id="zoomLbl" style="min-width:44px;text-align:center;font-size:12px;color:var(--muted)">100%</span>
@@ -273,16 +283,24 @@ const nid = () => 'e' + (uid++) + '_' + Date.now().toString(36);
 const pagesEl = $('#pages'), emptyEl = $('#empty'), ws = $('#workspace');
 const toast = (m, ms = 2600) => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), ms); };
 
+/* ---------- nom du fichier ---------- */
+// retire les caractères interdits dans un nom de fichier et une extension saisie par erreur
+function cleanName(s) { return String(s).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').replace(/\.(pdf|json)$/i, '').replace(/\s+/g, ' ').trim().slice(0, 120); }
+function fileBase() { return cleanName(state.srcName) || 'document'; }
+function showDocName() { const i = $('#docname'); i.value = state.srcName || ''; i.disabled = !state.pages.length; }
+
 /* ---------- historique (annuler / rétablir) ---------- */
 const hist = { undo: [], redo: [] }, HIST_MAX = 100;
 // copie légère : les chaînes (images) sont partagées, seuls les objets sont dupliqués
-function snap() { return { pages: state.pages.map(p => ({ ...p, els: p.els.map(e => ({ ...e })) })), srcPdf: state.srcPdf, srcName: state.srcName }; }
+function snap() { return { pages: state.pages.map(p => ({ ...p, els: p.els.map(e => ({ ...e })) })), srcPdf: state.srcPdf, srcName: state.srcName, docId: state.docId }; }
 function updHistBtns() { $('#btnUndo').disabled = !hist.undo.length; $('#btnRedo').disabled = !hist.redo.length; }
 function commit(before) { hist.undo.push(before); if (hist.undo.length > HIST_MAX) hist.undo.shift(); hist.redo.length = 0; updHistBtns(); }
 function pushHist() { commit(snap()); }
 function restore(s) {
-  state.pages = s.pages; state.srcPdf = s.srcPdf; state.srcName = s.srcName; state.sel = null;
-  $('#docname').textContent = state.srcName || ''; renderAll(); updateDocInfo(); updHistBtns();
+  // un renommage n'est pas annulé par Ctrl+Z : on garde le nom courant tant qu'on reste sur le même document
+  if (s.docId !== state.docId) { state.srcName = s.srcName; state.docId = s.docId; }
+  state.pages = s.pages; state.srcPdf = s.srcPdf; state.sel = null;
+  showDocName(); renderAll(); updateDocInfo(); updHistBtns();
 }
 function undo() { if (!hist.undo.length) return; hist.redo.push(snap()); restore(hist.undo.pop()); toast('Action annulée', 1200); }
 function redo() { if (!hist.redo.length) return; hist.undo.push(snap()); restore(hist.redo.pop()); toast('Action rétablie', 1200); }
@@ -356,7 +374,7 @@ async function openPdf(file) {
     pages.push({ w: vp1.width, h: vp1.height, bg: c.toDataURL('image/jpeg', 0.9), els: [] });
   }
   if (state.pages.length) pushHist();
-  state.pages = pages; state.srcPdf = bytes; state.srcName = file.name.replace(/\.pdf$/i, '');
+  state.pages = pages; state.srcPdf = bytes; state.srcName = cleanName(file.name.replace(/\.pdf$/i, '')) + '-signe';
   afterOpen();
 }
 async function openImages(files) {
@@ -367,7 +385,7 @@ async function openImages(files) {
     pages.push({ w, h, bg: src, els: [] });
   }
   if (state.pages.length) pushHist();
-  state.pages = pages; state.srcPdf = null; state.srcName = files[0].name.replace(/\.[^.]+$/, '');
+  state.pages = pages; state.srcPdf = null; state.srcName = cleanName(files[0].name.replace(/\.[^.]+$/, '')) + '-signe';
   afterOpen();
 }
 function blankPage() { return { w: 595.28, h: 841.89, bg: null, els: [] }; }
@@ -376,7 +394,7 @@ function afterOpen() {
   state.sel = null; setTool('select');
   const pw = state.pages[0].w;
   state.zoom = Math.max(.4, Math.min(1.6, (ws.clientWidth - 56) / pw));
-  $('#docname').textContent = state.srcName; renderAll(); updateDocInfo();
+  state.docId = nid(); showDocName(); renderAll(); updateDocInfo();
 }
 function updateDocInfo() {
   const n = state.pages.length, e = state.pages.reduce((a, p) => a + p.els.length, 0);
@@ -684,7 +702,7 @@ async function exportPdf() {
       }
     }
     const bytes = await doc.save();
-    await saveFile((state.srcName || 'document') + '-signe.pdf', new Blob([bytes], { type: 'application/pdf' }));
+    await saveFile(fileBase() + '.pdf', new Blob([bytes], { type: 'application/pdf' }));
   } catch (e) { console.error(e); toast('Erreur à l’export : ' + (e.message || e), 5000); }
   finally { btn.disabled = false; }
 }
@@ -696,7 +714,7 @@ function unb64(s) { const b = atob(s), a = new Uint8Array(b.length); for (let i 
 $('#btnSaveProj').onclick = async () => {
   if (!state.pages.length) return toast('Rien à sauvegarder.');
   const proj = { v: 1, srcName: state.srcName, pages: state.pages, srcPdf: state.srcPdf ? b64(state.srcPdf) : null };
-  await saveFile((state.srcName || 'document') + '-projet.json', JSON.stringify(proj));
+  await saveFile(fileBase() + '.json', JSON.stringify(proj));
 };
 $('#btnLoadProj').onclick = () => $('#fileProj').click();
 $('#fileProj').onchange = async e => {
@@ -704,9 +722,21 @@ $('#fileProj').onchange = async e => {
   try { const t = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsText(f); }); const proj = JSON.parse(t);
     if (!proj || !Array.isArray(proj.pages)) throw new Error('fichier invalide');
     if (state.pages.length) pushHist();
-    state.pages = proj.pages; state.srcPdf = proj.srcPdf ? unb64(proj.srcPdf) : null; state.srcName = String(proj.srcName || 'document'); afterOpen(); toast('Projet chargé.');
+    state.pages = proj.pages; state.srcPdf = proj.srcPdf ? unb64(proj.srcPdf) : null; state.srcName = cleanName(String(proj.srcName || 'document')); afterOpen(); toast('Projet chargé.');
   } catch (err) { toast('Projet illisible : ' + err.message); }
 };
+
+/* ---------- renommage ---------- */
+const nameInput = $('#docname');
+nameInput.addEventListener('input', () => { state.srcName = nameInput.value; });
+nameInput.addEventListener('change', () => { state.srcName = fileBase(); nameInput.value = state.srcName; });
+let nameBefore = '';
+nameInput.addEventListener('focus', () => { nameBefore = state.srcName; nameInput.select(); });
+nameInput.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { state.srcName = nameBefore; nameInput.value = nameBefore; nameInput.blur(); }
+  else if (e.key === 'Enter') nameInput.blur();
+  e.stopPropagation();
+});
 
 /* ---------- démarrage ---------- */
 loadSigLib(); renderAll();
