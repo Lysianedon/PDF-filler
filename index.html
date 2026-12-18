@@ -727,8 +727,12 @@ async function exportPdf() {
       const pg = state.pages[i], p = pdfPages[i];
       // zone visible de la page (CropBox) : son origine n'est pas toujours en (0,0)
       const cb = !raster && p.getCropBox ? p.getCropBox() : { x: 0, y: 0, width: p.getWidth(), height: p.getHeight() };
-      const H = cb.height, W = cb.width;
-      if (cb.x || cb.y) p.pushOperators(PDFLib.pushGraphicsState(), PDFLib.concatTransformationMatrix(1, 0, 0, 1, cb.x, cb.y));
+      // page tournée (/Rotate) : on dessine dans le repère de la page telle qu'elle s'affiche, puis on le ramène au repère du PDF
+      const rot = raster ? 0 : (((p.getRotation().angle || 0) % 360) + 360) % 360;
+      const H = rot % 180 ? cb.width : cb.height, W = rot % 180 ? cb.height : cb.width;
+      const m = { 0: [1, 0, 0, 1, 0, 0], 90: [0, 1, -1, 0, cb.width, 0], 180: [-1, 0, 0, -1, cb.width, cb.height], 270: [0, -1, 1, 0, 0, cb.height] }[rot] || [1, 0, 0, 1, 0, 0];
+      const moved = !!(cb.x || cb.y || rot);
+      if (moved) p.pushOperators(PDFLib.pushGraphicsState(), PDFLib.concatTransformationMatrix(m[0], m[1], m[2], m[3], m[4] + cb.x, m[5] + cb.y));
       // le rendu à l'écran est basé sur la taille de la page en points ; on ajuste si la page PDF est tournée
       const sx = W / pg.w, sy = H / pg.h;
       for (const el of pg.els) {
@@ -750,7 +754,7 @@ async function exportPdf() {
           if (el.type === 'check') { L(.17, .55, .38, .78); L(.38, .78, .85, .25); } else { L(.2, .2, .8, .8); L(.8, .2, .2, .8); }
         }
       }
-      if (cb.x || cb.y) p.pushOperators(PDFLib.popGraphicsState());
+      if (moved) p.pushOperators(PDFLib.popGraphicsState());
     }
     const bytes = await doc.save();
     await saveFile(fileBase() + '.pdf', new Blob([bytes], { type: 'application/pdf' }));
