@@ -61,6 +61,9 @@
   .el.image img{width:100%;height:100%;display:block;pointer-events:none;object-fit:fill}
   .el.check{display:flex;align-items:center;justify-content:center;font-weight:700;line-height:1}
   .el.check svg{width:100%;height:100%;display:block}
+  .el.shape{box-sizing:border-box}
+  .el.shape:not(.selected){outline:1px dashed rgba(148,163,184,.7)}
+  .el.shape:not(.selected):hover{outline-color:#93c5fd}
   canvas.drawlayer{position:absolute;inset:0;cursor:crosshair}
 
   #empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;color:var(--muted);text-align:center;padding:30px}
@@ -148,6 +151,8 @@
     <button data-tool="date"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Date</span></button>
     <button data-tool="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 12l3 3 7-7"/></svg><span>Case cochée</span></button>
     <button data-tool="cross"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 8l8 8M16 8l-8 8"/></svg><span>Croix</span></button>
+    <button data-tool="rect" title="Rectangle : par exemple un rectangle blanc pour cacher une zone, puis un texte par-dessus"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="12" rx="1"/></svg><span>Rectangle</span></button>
+    <button data-tool="ellipse"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="12" rx="9" ry="7"/></svg><span>Ellipse</span></button>
     <button data-tool="draw"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/></svg><span>Dessin libre</span></button>
     <div class="section">Insérer</div>
     <button id="btnSig"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 17c3-6 5-6 6-1s3 2 5-3 3 1 7 4"/><path d="M3 21h18"/></svg><span>Signature</span></button>
@@ -193,6 +198,15 @@
       <input type="number" id="cSize" min="6" max="60">
       <label class="small">Couleur</label>
       <input type="color" id="cColor" value="#111827">
+    </div>
+    <div id="propsShape" style="display:none">
+      <label class="small">Couleur de remplissage</label>
+      <input type="color" id="sFill" value="#ffffff">
+      <label class="small"><input type="checkbox" id="sNoFill"> Sans remplissage</label>
+      <label class="small">Couleur de la bordure</label>
+      <input type="color" id="sStroke" value="#111827">
+      <label class="small">Épaisseur de la bordure (pt, 0 = aucune)</label>
+      <input type="number" id="sWidth" min="0" max="20" step="0.5">
     </div>
     <div id="propsImage" style="display:none">
       <label class="small">Largeur (pt)</label>
@@ -422,7 +436,7 @@ function renderAll() {
 const FONT_CSS = { sans: 'Helvetica, Arial, sans-serif', serif: '"Times New Roman", Times, serif', mono: '"Courier New", Courier, monospace' };
 function renderEl(el, pi) {
   const z = state.zoom;
-  const d = document.createElement('div'); d.className = 'el ' + (el.type === 'image' ? 'image' : el.type === 'text' ? 'text' : 'check');
+  const d = document.createElement('div'); d.className = 'el ' + (el.type === 'image' ? 'image' : el.type === 'text' ? 'text' : el.type === 'shape' ? 'shape' : 'check');
   d.dataset.id = el.id;
   if (state.sel && state.sel.id === el.id) d.classList.add('selected');
   d.style.left = el.x * z + 'px'; d.style.top = el.y * z + 'px'; d.style.width = el.w * z + 'px';
@@ -430,6 +444,11 @@ function renderEl(el, pi) {
     d.style.fontSize = el.size * z + 'px'; d.style.color = el.color; d.style.fontFamily = FONT_CSS[el.font] || FONT_CSS.sans; d.style.fontWeight = el.bold ? '700' : '400';
     d.textContent = el.text;
     d.addEventListener('dblclick', () => editText(d, el, pi));
+  } else if (el.type === 'shape') {
+    d.style.height = el.h * z + 'px';
+    d.style.background = el.fill || 'transparent';
+    d.style.border = el.sw ? `${el.sw * z}px solid ${el.stroke}` : 'none';
+    if (el.shape === 'ellipse') d.style.borderRadius = '50%';
   } else if (el.type === 'image') {
     d.style.height = el.h * z + 'px';
     const img = new Image(); img.src = el.src; img.draggable = false; d.appendChild(img);
@@ -452,13 +471,18 @@ function pagePos(ev, pi) {
   return { x: (ev.clientX - pd.left) / state.zoom, y: (ev.clientY - pd.top) / state.zoom };
 }
 function onPagePointerDown(ev, pi) {
-  if (ev.target.closest('.el')) return;
+  // avec un outil d'ajout, on peut poser un élément sur une forme (ex. un texte sur un rectangle blanc)
+  const onEl = ev.target.closest('.el');
+  if (onEl && (state.tool === 'select' || state.tool === 'draw' || !onEl.classList.contains('shape') || ev.target.classList.contains('rs'))) return;
   const t = state.tool; const p = pagePos(ev, pi); const pg = state.pages[pi];
   if (t === 'select' || t === 'draw') { select(pi, null); return; }
   let el = null;
   if (t === 'text' || t === 'date') {
     const txt = t === 'date' ? new Date().toLocaleDateString('fr-FR') : 'Texte';
     el = { id: nid(), type: 'text', x: p.x, y: p.y - 6, w: Math.min(200, pg.w - p.x), h: 14, text: txt, size: 11, color: '#111827', font: 'sans', bold: false };
+  } else if (t === 'rect' || t === 'ellipse') {
+    const w = t === 'rect' ? 140 : 60, h = t === 'rect' ? 24 : 60;
+    el = { id: nid(), type: 'shape', shape: t, x: p.x, y: p.y - h / 2, w: Math.min(w, pg.w - p.x), h, fill: '#ffffff', stroke: '#111827', sw: 0 };
   } else if (t === 'check' || t === 'cross') {
     el = { id: nid(), type: t, x: p.x - 7, y: p.y - 7, w: 14, color: '#111827' };
   } else if (t === 'place' && state.pending) {
@@ -467,13 +491,16 @@ function onPagePointerDown(ev, pi) {
     state.pending = null;
   }
   if (!el) return;
-  pushHist(); pg.els.push(el); renderAll(); select(pi, el.id); updateDocInfo();
+  pushHist(); pg.els.push(el);
+  if (el.type === 'shape') setTool('select'); else renderAll();
+  select(pi, el.id); updateDocInfo();
   if (el.type === 'text') { const d = pagesEl.querySelector(`.el[data-id="${el.id}"]`); if (d) editText(d, el, pi, true); }
   if (t === 'place') setTool('select');
 }
 function onElPointerDown(ev, el, pi, isResize) {
   if (ev.target.isContentEditable) return;
   if (state.tool === 'draw') return;
+  if (el.type === 'shape' && state.tool !== 'select' && !isResize) return; // laisse l'outil poser son élément sur la forme
   ev.stopPropagation(); ev.preventDefault();
   select(pi, el.id);
   const before = snap();
@@ -484,6 +511,7 @@ function onElPointerDown(ev, el, pi, isResize) {
     if (isResize) {
       if (el.type === 'image') { const lock = $('#iLock').checked; el.w = Math.max(8, start.ew + dx); el.h = lock ? el.w * start.eh / start.ew : Math.max(8, start.eh + dy); d.style.width = el.w * z + 'px'; d.style.height = el.h * z + 'px'; }
       else if (el.type === 'text') { el.w = Math.max(20, start.ew + dx); d.style.width = el.w * z + 'px'; }
+      else if (el.type === 'shape') { el.w = Math.max(4, start.ew + dx); el.h = Math.max(4, start.eh + dy); d.style.width = el.w * z + 'px'; d.style.height = el.h * z + 'px'; }
       else { el.w = Math.max(6, start.ew + dx); d.style.width = d.style.height = el.w * z + 'px'; }
     } else {
       el.x = Math.min(pg.w - 4, Math.max(-el.w + 4, start.ex + dx)); el.y = Math.min(pg.h - 4, Math.max(-(el.h || el.w) + 4, start.ey + dy));
@@ -492,7 +520,7 @@ function onElPointerDown(ev, el, pi, isResize) {
   };
   const up = () => {
     document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up);
-    const changed = el.x !== start.ex || el.y !== start.ey || el.w !== start.ew || (el.type === 'image' && el.h !== start.eh);
+    const changed = el.x !== start.ex || el.y !== start.ey || el.w !== start.ew || ((el.type === 'image' || el.type === 'shape') && el.h !== start.eh);
     if (el.type === 'text') el.h = d.offsetHeight / z;
     if (changed) commit(before);
     renderProps();
@@ -567,11 +595,13 @@ function renderProps() {
   $('#propsText').style.display = el && el.type === 'text' ? 'block' : 'none';
   $('#propsCheck').style.display = el && (el.type === 'check' || el.type === 'cross') ? 'block' : 'none';
   $('#propsImage').style.display = el && el.type === 'image' ? 'block' : 'none';
+  $('#propsShape').style.display = el && el.type === 'shape' ? 'block' : 'none';
   $('#propsCommon').style.display = el ? 'flex' : 'none';
   if (!el) return;
   if (el.type === 'text') { $('#pSize').value = el.size; $('#pColor').value = el.color; $('#pFont').value = el.font; $('#pBold').checked = !!el.bold; }
   if (el.type === 'check' || el.type === 'cross') { $('#cSize').value = Math.round(el.w); $('#cColor').value = el.color; }
   if (el.type === 'image') $('#iWidth').value = Math.round(el.w);
+  if (el.type === 'shape') { $('#sFill').value = el.fill || '#ffffff'; $('#sNoFill').checked = !el.fill; $('#sStroke').value = el.stroke; $('#sWidth').value = el.sw; }
 }
 const selEl = () => state.sel && getEl(state.sel.pi, state.sel.id);
 // une série de modifications d'un même réglage (curseur de couleur, flèches du champ) = une seule étape d'historique
@@ -585,6 +615,10 @@ bindProp('#pFont', (el, e) => { el.font = e.target.value; }, true);
 bindProp('#pBold', (el, e) => { el.bold = e.target.checked; }, true);
 bindProp('#cSize', (el, e) => { el.w = +e.target.value || 14; });
 bindProp('#cColor', (el, e) => { el.color = e.target.value; });
+bindProp('#sFill', (el, e) => { el.fill = e.target.value; });
+bindProp('#sNoFill', (el, e) => { el.fill = e.target.checked ? null : $('#sFill').value; }, true);
+bindProp('#sStroke', (el, e) => { el.stroke = e.target.value; });
+bindProp('#sWidth', (el, e) => { el.sw = Math.max(0, +e.target.value || 0); });
 bindProp('#iWidth', (el, e) => { const nw = +e.target.value || el.w; if ($('#iLock').checked) el.h = el.h * nw / el.w; el.w = nw; });
 $('#btnUndo').onclick = undo; $('#btnRedo').onclick = redo;
 $('#btnDel').onclick = deleteSel; $('#btnDup').onclick = dupSel;
@@ -690,6 +724,10 @@ async function exportPdf() {
           const font = await getFont(el.font, el.bold); const size = el.size; const lh = size * 1.25;
           const lines = wrapText(font, safeText(font, el.text), size, el.w - 4);
           lines.forEach((ln, k) => p.drawText(ln, { x: (el.x + 2) * sx, y: H - (el.y + 1 + size * 0.95 + k * lh) * sy, size, font, color: hexRgb(el.color) }));
+        } else if (el.type === 'shape') {
+          const o = { color: el.fill ? hexRgb(el.fill) : undefined, borderColor: el.sw ? hexRgb(el.stroke) : undefined, borderWidth: el.sw || 0 };
+          if (el.shape === 'ellipse') p.drawEllipse({ x: (el.x + el.w / 2) * sx, y: H - (el.y + el.h / 2) * sy, xScale: el.w / 2 * sx, yScale: el.h / 2 * sy, ...o });
+          else p.drawRectangle({ x: el.x * sx, y: H - (el.y + el.h) * sy, width: el.w * sx, height: el.h * sy, ...o });
         } else if (el.type === 'image') {
           let img = imgCache.get(el.src);
           if (!img) { const src = /^data:image\/(png|jpe?g)/.test(el.src) ? el.src : await normalizeImage(el.src); img = /^data:image\/png/.test(src) ? await doc.embedPng(dataUrlBytes(src)) : await doc.embedJpg(dataUrlBytes(src)); imgCache.set(el.src, img); }
