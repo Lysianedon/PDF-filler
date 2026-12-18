@@ -471,6 +471,8 @@ function pagePos(ev, pi) {
   return { x: (ev.clientX - pd.left) / state.zoom, y: (ev.clientY - pd.top) / state.zoom };
 }
 function onPagePointerDown(ev, pi) {
+  // termine d'abord la saisie en cours (sinon elle serait perdue quand la page est redessinée)
+  const ae = document.activeElement; if (ae && ae.isContentEditable && ae.classList.contains('el') && !ae.contains(ev.target)) ae.blur();
   // avec un outil d'ajout, on peut poser un élément sur une forme (ex. un texte sur un rectangle blanc)
   const onEl = ev.target.closest('.el');
   if (onEl && (state.tool === 'select' || state.tool === 'draw' || !onEl.classList.contains('shape') || ev.target.classList.contains('rs'))) return;
@@ -491,6 +493,7 @@ function onPagePointerDown(ev, pi) {
     state.pending = null;
   }
   if (!el) return;
+  ev.preventDefault(); // garde le focus sur le nouveau texte (le clic ne doit pas le lui retirer)
   pushHist(); pg.els.push(el);
   if (el.type === 'shape') setTool('select'); else renderAll();
   select(pi, el.id); updateDocInfo();
@@ -535,6 +538,8 @@ function editText(d, el, pi, selectAll) {
     // un texte tout juste créé : sa création suffit comme étape d'historique
     if (!selectAll && el.text !== oldText) commit(before); };
   d.addEventListener('blur', done);
+  // le texte est enregistré à chaque frappe : rien n'est perdu si la page est redessinée avant la sortie du champ
+  d.addEventListener('input', () => { el.text = d.textContent; });
   d.addEventListener('keydown', e => { if (e.key === 'Escape') d.blur(); e.stopPropagation(); });
 }
 document.addEventListener('keydown', e => {
