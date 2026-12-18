@@ -8,6 +8,9 @@ Tout se passe dans le navigateur : aucun document n'est envoyé sur un serveur.
 
 - Ouverture de PDF multipages ou d'images (PNG, JPG), par bouton ou glisser-déposer
 - Texte, date, case cochée, croix, dessin libre
+- Formulaires déjà remplis avec un autre outil : les champs du PDF (texte, cases, boutons radio, listes) s'affichent avec leur valeur et se modifient directement ; l'export garde un PDF remplissable
+- Notes de texte libre (Acrobat « Remplir et signer », Aperçu) reprises comme textes modifiables
+- Outil « Modifier un texte » : remplace un texte intégré à la page (masque blanc + nouveau texte). Le texte d'origine reste présent sous le masque (copier-coller, recherche) ; impossible sur un document scanné
 - Signature dessinée, tapée ou importée (fond blanc rendu transparent), avec une bibliothèque de signatures mémorisée dans le navigateur
 - Ajout et redimensionnement d'images
 - Export PDF (le PDF d'origine est conservé, les éléments sont ajoutés par-dessus)

@@ -61,6 +61,19 @@
   .el.image img{width:100%;height:100%;display:block;pointer-events:none;object-fit:fill}
   .el.check{display:flex;align-items:center;justify-content:center;font-weight:700;line-height:1}
   .el.check svg{width:100%;height:100%;display:block}
+  /* champs d'un formulaire PDF existant : modifiables sur place, pas déplaçables */
+  .el.field{cursor:default;background:rgba(219,234,254,.45);outline:1px solid rgba(37,99,235,.25)}
+  .el.field.selected{outline:2px solid var(--accent)}
+  .el.field .rs{display:none!important}
+  .el.field input,.el.field textarea,.el.field select{all:unset;box-sizing:border-box;width:100%;height:100%;padding:0 2px;font-family:Helvetica,Arial,sans-serif;color:#111827;line-height:1.15;white-space:pre-wrap;overflow:hidden}
+  .el.field textarea{padding-top:1px}
+  .el.field select{cursor:pointer}
+  .el.field.box{display:flex;align-items:center;justify-content:center;cursor:pointer}
+  .el.field.box svg{width:80%;height:80%}
+  .el.field.ro{background:none;outline:none;pointer-events:none}
+  .mask{position:absolute;background:#fff;pointer-events:none}
+  .run{position:absolute;outline:1px dashed #93c5fd;background:rgba(219,234,254,.25);cursor:text;border-radius:2px}
+  .run:hover{outline:2px solid var(--accent);background:rgba(219,234,254,.55)}
   canvas.drawlayer{position:absolute;inset:0;cursor:crosshair}
 
   #empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;color:var(--muted);text-align:center;padding:30px}
@@ -145,6 +158,7 @@
     <div class="section">Outils</div>
     <button data-tool="select" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 3l7 17 2.5-7.5L21 10z"/></svg><span>Sélection</span></button>
     <button data-tool="text"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 5h14M12 5v14M9 19h6"/></svg><span>Texte</span></button>
+    <button data-tool="retext" title="Cliquez sur un texte déjà présent dans le PDF pour le remplacer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/></svg><span>Modifier un texte</span></button>
     <button data-tool="date"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Date</span></button>
     <button data-tool="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 12l3 3 7-7"/></svg><span>Case cochée</span></button>
     <button data-tool="cross"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 8l8 8M16 8l-8 8"/></svg><span>Croix</span></button>
@@ -174,7 +188,7 @@
 
   <aside class="props">
     <h3>Élément sélectionné</h3>
-    <div id="propsNone" class="hint">Cliquez sur un élément pour modifier ses propriétés. Double-clic sur un texte pour l'éditer. <span class="kbd">Suppr</span> pour supprimer, flèches pour déplacer.</div>
+    <div id="propsNone" class="hint">Cliquez sur un élément pour modifier ses propriétés. Double-clic sur un texte pour l'éditer. Les champs d'un formulaire PDF (zones bleutées) se remplissent directement. <span class="kbd">Suppr</span> pour supprimer, flèches pour déplacer.</div>
     <div id="propsText" style="display:none">
       <label class="small">Taille (pt)</label>
       <input type="number" id="pSize" min="5" max="72" step="1">
@@ -362,7 +376,13 @@ async function openPdf(file) {
   toast('Lecture du PDF…');
   const buf = await readFile(file);
   const bytes = new Uint8Array(buf);
-  const doc = await pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
+  let doc = await pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
+  // contenu déjà rempli par un autre outil : champs de formulaire, notes de texte libre, texte intégré à la page
+  const found = [];
+  const radios = {};
+  for (let i = 1; i <= doc.numPages; i++) found.push(await readFilled(await doc.getPage(i), radios));
+  let src = bytes;
+  if (found.some(f => f.notes)) { src = await stripFreeText(bytes); doc = await pdfjsLib.getDocument({ data: src.slice(0) }).promise; }
   const pages = [];
   for (let i = 1; i <= doc.numPages; i++) {
     const p = await doc.getPage(i);
@@ -370,12 +390,61 @@ async function openPdf(file) {
     const scale = Math.min(2, 1600 / Math.max(vp1.width, vp1.height));
     const vp = p.getViewport({ scale });
     const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
-    await p.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
-    pages.push({ w: vp1.width, h: vp1.height, bg: c.toDataURL('image/jpeg', 0.9), els: [] });
+    // les champs de formulaire ne sont pas dessinés sur le fond : l'éditeur les affiche lui-même, modifiables
+    await p.render({ canvasContext: c.getContext('2d'), viewport: vp, annotationMode: pdfjsLib.AnnotationMode ? pdfjsLib.AnnotationMode.ENABLE_FORMS : undefined }).promise;
+    pages.push({ w: vp1.width, h: vp1.height, bg: c.toDataURL('image/jpeg', 0.9), els: found[i - 1].els, runs: found[i - 1].runs });
   }
   if (state.pages.length) pushHist();
-  state.pages = pages; state.srcPdf = bytes; state.srcName = cleanName(file.name.replace(/\.pdf$/i, '')) + '-signe';
+  state.pages = pages; state.srcPdf = src; state.srcName = cleanName(file.name.replace(/\.pdf$/i, '')) + '-signe';
   afterOpen();
+}
+/* Lit ce qu'une page contient déjà : champs de formulaire (avec leur valeur), notes de texte libre
+   (Acrobat « Remplir et signer », Aperçu…) et lignes de texte intégrées à la page. */
+async function readFilled(p, radios) {
+  const vp = p.getViewport({ scale: 1 }), els = [];
+  const box = r => { const q = vp.convertToViewportRectangle(r); return { x: Math.min(q[0], q[2]), y: Math.min(q[1], q[3]), w: Math.abs(q[2] - q[0]), h: Math.abs(q[3] - q[1]) }; };
+  let notes = 0;
+  for (const a of await p.getAnnotations()) {
+    if (a.hidden || !a.rect) continue;
+    const b = box(a.rect), da = a.defaultAppearanceData || {};
+    if (a.subtype === 'FreeText') {
+      const text = (a.contentsObj && a.contentsObj.str) || (a.textContent || []).join('\n'); if (!text) continue;
+      const c = da.fontColor || {}; const hex = v => ('0' + Math.round(+v || 0).toString(16)).slice(-2);
+      els.push({ id: nid(), type: 'text', x: b.x, y: b.y, w: Math.max(40, b.w), h: b.h, text, size: da.fontSize > 0 ? da.fontSize : 11, color: '#' + hex(c[0]) + hex(c[1]) + hex(c[2]), font: 'sans', bold: false });
+      notes++; continue;
+    }
+    if (a.subtype !== 'Widget' || !a.fieldName || a.pushButton || a.fieldType === 'Sig') continue;
+    const f = { id: nid(), type: 'field', name: a.fieldName, x: b.x, y: b.y, w: b.w, h: b.h, ro: !!a.readOnly };
+    if (a.fieldType === 'Tx') Object.assign(f, { kind: 'text', value: a.fieldValue || '', multi: !!a.multiLine, max: a.maxLen || 0, size: da.fontSize > 0 ? Math.min(da.fontSize, a.multiLine ? 14 : b.h * 0.8) : Math.min(11, b.h * 0.7) });
+    else if (a.fieldType === 'Btn' && a.checkBox) Object.assign(f, { kind: 'check', value: !!a.fieldValue && a.fieldValue !== 'Off' });
+    else if (a.fieldType === 'Btn' && a.radioButton) { const k = radios[a.fieldName] = (radios[a.fieldName] ?? -1) + 1; Object.assign(f, { kind: 'radio', idx: k, value: a.fieldValue != null && a.fieldValue === a.buttonValue }); }
+    else if (a.fieldType === 'Ch') Object.assign(f, { kind: 'choice', value: [].concat(a.fieldValue || [])[0] || '', options: (a.options || []).map(o => ({ v: o.exportValue, l: o.displayValue || o.exportValue })), size: da.fontSize > 0 ? Math.min(da.fontSize, b.h * 0.8) : Math.min(11, b.h * 0.7) });
+    else continue;
+    els.push(f);
+  }
+  // lignes de texte de la page (texte « aplati » par un autre outil, ou imprimé)
+  const runs = []; let cur = null;
+  for (const it of (await p.getTextContent()).items) {
+    if (!it.str) continue;
+    const t = pdfjsLib.Util.transform(vp.transform, it.transform), size = Math.hypot(t[2], t[3]) || 10, x = t[4], base = t[5];
+    // espace ajouté par pdf.js pour combler un grand écart : il sépare deux textes distincts
+    if (!it.str.trim()) { if (it.width > size * 0.6 && cur) { if (cur.str.trim()) runs.push(cur); cur = null; } else if (cur) cur.str += ' '; continue; }
+    if (cur && Math.abs(cur.base - base) < size * 0.3 && x - (cur.x + cur.w) < size * 0.6 && x >= cur.x) { cur.str += (x - (cur.x + cur.w) > size * 0.15 && !/\s$/.test(cur.str) && !/^\s/.test(it.str) ? ' ' : '') + it.str; cur.w = Math.max(cur.w, x + it.width - cur.x); continue; }
+    if (cur && cur.str.trim()) runs.push(cur);
+    cur = { x, base, w: it.width, size, str: it.str };
+  }
+  if (cur && cur.str.trim()) runs.push(cur);
+  return { els, notes, runs: runs.map(r => ({ x: r.x, y: r.base - r.size * 0.92, w: r.w, h: r.size * 1.18, size: Math.round(r.size * 10) / 10, str: r.str.trim() })) };
+}
+// retire les notes de texte libre du PDF : elles deviennent des textes modifiables de l'éditeur
+async function stripFreeText(bytes) {
+  const { PDFDocument, PDFName, PDFArray } = PDFLib;
+  const d = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  for (const pg of d.getPages()) {
+    const annots = pg.node.lookup(PDFName.of('Annots'), PDFArray); if (!annots) continue;
+    for (let i = annots.size() - 1; i >= 0; i--) { const a = annots.lookup(i); if (a && a.get && String(a.get(PDFName.of('Subtype'))) === '/FreeText') annots.remove(i); }
+  }
+  return new Uint8Array(await d.save());
 }
 async function openImages(files) {
   const pages = [];
@@ -412,7 +481,10 @@ function renderAll() {
     if (pg.bg) d.style.backgroundImage = `url(${pg.bg})`;
     if (state.tool !== 'select' && state.tool !== 'draw') d.classList.add('tool-place');
     const n = document.createElement('div'); n.className = 'pnum'; n.textContent = `Page ${pi + 1} / ${state.pages.length}`; d.appendChild(n);
-    pg.els.forEach(el => d.appendChild(renderEl(el, pi)));
+    if (state.tool === 'retext') (pg.runs || []).forEach((r, ri) => { const b = document.createElement('div'); b.className = 'run'; b.title = 'Remplacer ce texte'; Object.assign(b.style, { left: r.x * z + 'px', top: r.y * z + 'px', width: r.w * z + 'px', height: r.h * z + 'px' }); b.addEventListener('pointerdown', ev => { ev.stopPropagation(); ev.preventDefault(); replaceRun(pi, ri); }); d.appendChild(b); });
+    // masques blancs : cachent le texte d'origine remplacé (ils restent à sa place même si le nouveau texte est déplacé)
+    pg.els.forEach(el => { if (el.mask) { const m = document.createElement('div'); m.className = 'mask'; Object.assign(m.style, { left: el.mask.x * z + 'px', top: el.mask.y * z + 'px', width: el.mask.w * z + 'px', height: el.mask.h * z + 'px' }); d.appendChild(m); } });
+    pg.els.forEach(el => d.appendChild(el.type === 'field' ? renderField(el, pi) : renderEl(el, pi)));
     if (state.tool === 'draw') d.appendChild(makeDrawLayer(pg, pi));
     d.addEventListener('pointerdown', ev => onPagePointerDown(ev, pi));
     pagesEl.appendChild(d);
@@ -442,6 +514,50 @@ function renderEl(el, pi) {
   const rs = document.createElement('div'); rs.className = 'rs'; d.appendChild(rs);
   d.addEventListener('pointerdown', ev => onElPointerDown(ev, el, pi, ev.target === rs));
   return d;
+}
+/* champ de formulaire : rempli directement, à son emplacement d'origine */
+function renderField(el, pi) {
+  const z = state.zoom, d = document.createElement('div');
+  d.className = 'el field' + (el.kind === 'check' || el.kind === 'radio' ? ' box' : '') + (el.ro ? ' ro' : '');
+  d.dataset.id = el.id; d.title = el.name;
+  Object.assign(d.style, { left: el.x * z + 'px', top: el.y * z + 'px', width: el.w * z + 'px', height: el.h * z + 'px' });
+  const setAll = v => { state.pages.forEach(pg => pg.els.forEach(e => { if (e.type === 'field' && e.name === el.name && e.kind === el.kind) e.value = v; })); };
+  if (el.kind === 'text') {
+    const inp = document.createElement(el.multi ? 'textarea' : 'input'); inp.value = el.value; inp.disabled = el.ro;
+    if (el.max) inp.maxLength = el.max;
+    inp.style.fontSize = el.size * z + 'px'; if (!el.multi) inp.style.lineHeight = el.h * z + 'px';
+    let before = null;
+    inp.addEventListener('focus', () => { before = snap(); select(pi, el.id); });
+    inp.addEventListener('input', () => { setAll(inp.value); pagesEl.querySelectorAll('.el.field').forEach(n => { const o = getEl(+n.closest('.page').dataset.pi, n.dataset.id); if (o && o !== el && o.name === el.name && n.firstChild && 'value' in n.firstChild) n.firstChild.value = inp.value; }); });
+    inp.addEventListener('change', () => { if (before) commit(before); before = snap(); });
+    inp.addEventListener('keydown', e => { if (e.key === 'Escape') inp.blur(); e.stopPropagation(); });
+    d.appendChild(inp);
+  } else if (el.kind === 'choice') {
+    const sel = document.createElement('select'); sel.disabled = el.ro; sel.style.fontSize = el.size * z + 'px';
+    [{ v: '', l: '' }].concat(el.options).forEach(o => { const op = document.createElement('option'); op.value = o.v; op.textContent = o.l; sel.appendChild(op); });
+    sel.value = el.value;
+    sel.addEventListener('change', () => { pushHist(); setAll(sel.value); select(pi, el.id); });
+    d.appendChild(sel);
+  } else {
+    d.innerHTML = el.value ? (el.kind === 'check' ? '<svg viewBox="0 0 24 24" fill="none" stroke="#111827" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13l5 5L20 6"/></svg>' : '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="#111827"/></svg>') : '';
+    d.addEventListener('click', () => {
+      if (el.ro) return; pushHist();
+      if (el.kind === 'check') setAll(!el.value);
+      else state.pages.forEach(pg => pg.els.forEach(e => { if (e.type === 'field' && e.kind === 'radio' && e.name === el.name) e.value = e.idx === el.idx ? !el.value : false; }));
+      renderAll(); select(pi, el.id);
+    });
+  }
+  d.addEventListener('pointerdown', ev => ev.stopPropagation());
+  return d;
+}
+/* outil « Modifier un texte » : un texte de la page est masqué et remplacé par un texte modifiable */
+function replaceRun(pi, ri) {
+  const pg = state.pages[pi], r = pg.runs[ri]; pushHist();
+  pg.runs = pg.runs.filter((_, k) => k !== ri);
+  const el = { id: nid(), type: 'text', x: r.x - 2, y: r.y - 1, w: Math.max(4, Math.min(pg.w - r.x - 8, Math.max(r.w + 12, 160))), h: r.h + 2, text: r.str, size: r.size, color: '#111827', font: 'sans', bold: false,
+    mask: { x: r.x - 1, y: r.y - 1, w: r.w + 2, h: r.h + 2 } };
+  pg.els.push(el); setTool('select'); select(pi, el.id); updateDocInfo();
+  const d = pagesEl.querySelector(`.el[data-id="${el.id}"]`); if (d) editText(d, el, pi, true);
 }
 function getEl(pi, id) { return state.pages[pi].els.find(e => e.id === id); }
 function select(pi, id) { state.sel = id ? { pi, id } : null; document.querySelectorAll('.el.selected').forEach(e => e.classList.remove('selected')); if (id) { const d = pagesEl.querySelector(`.el[data-id="${id}"]`); if (d) d.classList.add('selected'); } renderProps(); }
@@ -519,11 +635,11 @@ document.addEventListener('keydown', e => {
   if (!state.sel || e.target.isContentEditable || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
   const el = getEl(state.sel.pi, state.sel.id); if (!el) return;
   if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSel(); }
-  else if (e.key.startsWith('Arrow')) { e.preventDefault(); pushHist(); const s = e.shiftKey ? 10 : 1; if (e.key === 'ArrowLeft') el.x -= s; if (e.key === 'ArrowRight') el.x += s; if (e.key === 'ArrowUp') el.y -= s; if (e.key === 'ArrowDown') el.y += s; renderAll(); }
+  else if (e.key.startsWith('Arrow') && el.type !== 'field') { e.preventDefault(); pushHist(); const s = e.shiftKey ? 10 : 1; if (e.key === 'ArrowLeft') el.x -= s; if (e.key === 'ArrowRight') el.x += s; if (e.key === 'ArrowUp') el.y -= s; if (e.key === 'ArrowDown') el.y += s; renderAll(); }
   else if (e.key === 'Escape') select(null, null);
 });
-function deleteSel() { if (!state.sel) return; pushHist(); const pg = state.pages[state.sel.pi]; pg.els = pg.els.filter(e => e.id !== state.sel.id); state.sel = null; renderAll(); updateDocInfo(); }
-function dupSel() { if (!state.sel) return; pushHist(); const el = getEl(state.sel.pi, state.sel.id); const c = JSON.parse(JSON.stringify(el)); c.id = nid(); c.x += 12; c.y += 12; state.pages[state.sel.pi].els.push(c); renderAll(); select(state.sel.pi, c.id); updateDocInfo(); }
+function deleteSel() { if (!state.sel || (selEl() || {}).type === 'field') return; pushHist(); const pg = state.pages[state.sel.pi]; pg.els = pg.els.filter(e => e.id !== state.sel.id); state.sel = null; renderAll(); updateDocInfo(); }
+function dupSel() { if (!state.sel || (selEl() || {}).type === 'field') return; pushHist(); const el = getEl(state.sel.pi, state.sel.id); const c = JSON.parse(JSON.stringify(el)); delete c.mask; c.id = nid(); c.x += 12; c.y += 12; state.pages[state.sel.pi].els.push(c); renderAll(); select(state.sel.pi, c.id); updateDocInfo(); }
 
 /* ---------- dessin libre ---------- */
 let drawTimer = null;
@@ -556,6 +672,7 @@ function setTool(t) {
   if (t !== 'place') state.pending = null;
   renderAll();
   if (t === 'draw') toast('Dessinez sur la page : chaque tracé devient un élément déplaçable après une courte pause.');
+  if (t === 'retext') toast(state.pages.some(pg => (pg.runs || []).length) ? 'Cliquez sur un texte encadré pour le remplacer.' : 'Aucun texte modifiable : le document est peut-être une image scannée. Utilisez l’outil Texte par-dessus.', 4000);
 }
 document.querySelectorAll('aside.tools [data-tool]').forEach(b => b.onclick = () => setTool(b.dataset.tool));
 function startPlacing(p) { if (!state.pages.length) { newBlank(); } state.pending = p; setTool('place'); toast('Cliquez sur la page à l’endroit où placer l’élément.'); }
@@ -563,11 +680,11 @@ function startPlacing(p) { if (!state.pages.length) { newBlank(); } state.pendin
 /* ---------- panneau propriétés ---------- */
 function renderProps() {
   const el = state.sel && getEl(state.sel.pi, state.sel.id);
-  $('#propsNone').style.display = el ? 'none' : 'block';
+  $('#propsNone').style.display = el && el.type !== 'field' ? 'none' : 'block';
   $('#propsText').style.display = el && el.type === 'text' ? 'block' : 'none';
   $('#propsCheck').style.display = el && (el.type === 'check' || el.type === 'cross') ? 'block' : 'none';
   $('#propsImage').style.display = el && el.type === 'image' ? 'block' : 'none';
-  $('#propsCommon').style.display = el ? 'flex' : 'none';
+  $('#propsCommon').style.display = el && el.type !== 'field' ? 'flex' : 'none';
   if (!el) return;
   if (el.type === 'text') { $('#pSize').value = el.size; $('#pColor').value = el.color; $('#pFont').value = el.font; $('#pBold').checked = !!el.bold; }
   if (el.type === 'check' || el.type === 'cross') { $('#cSize').value = Math.round(el.w); $('#cColor').value = el.color; }
@@ -686,7 +803,9 @@ async function exportPdf() {
       // le rendu à l'écran est basé sur la taille de la page en points ; on ajuste si la page PDF est tournée
       const sx = W / pg.w, sy = H / pg.h;
       for (const el of pg.els) {
+        if (el.type === 'field') continue;
         if (el.type === 'text') {
+          if (el.mask) p.drawRectangle({ x: el.mask.x * sx, y: H - (el.mask.y + el.mask.h) * sy, width: el.mask.w * sx, height: el.mask.h * sy, color: PDFLib.rgb(1, 1, 1) });
           const font = await getFont(el.font, el.bold); const size = el.size; const lh = size * 1.25;
           const lines = wrapText(font, safeText(font, el.text), size, el.w - 4);
           lines.forEach((ln, k) => p.drawText(ln, { x: (el.x + 2) * sx, y: H - (el.y + 1 + size * 0.95 + k * lh) * sy, size, font, color: hexRgb(el.color) }));
@@ -699,6 +818,19 @@ async function exportPdf() {
           const L = (x1, y1, x2, y2) => p.drawLine({ start: { x: x + x1 * s, y: yTop - y1 * s }, end: { x: x + x2 * s, y: yTop - y2 * s }, thickness: t, color: c });
           if (el.type === 'check') { L(.17, .55, .38, .78); L(.38, .78, .85, .25); } else { L(.2, .2, .8, .8); L(.8, .2, .2, .8); }
         }
+      }
+    }
+    // champs du formulaire d'origine : on y écrit les valeurs, le PDF reste remplissable
+    const fields = state.pages.flatMap(pg => pg.els.filter(e => e.type === 'field' && !e.ro));
+    if (fields.length && state.srcPdf) {
+      const form = doc.getForm(), helv = await getFont('sans', false), done = new Set();
+      for (const f of fields) {
+        try {
+          if (f.kind === 'text' && !done.has(f.name)) { done.add(f.name); const tf = form.getTextField(f.name); let v = String(f.value || '').split('\n').map(l => safeText(helv, l)).join('\n'); const m = tf.getMaxLength(); if (m && v.length > m) v = v.slice(0, m); tf.setText(v || undefined); }
+          else if (f.kind === 'check' && !done.has(f.name)) { done.add(f.name); const cb = form.getCheckBox(f.name); f.value ? cb.check() : cb.uncheck(); }
+          else if (f.kind === 'choice' && !done.has(f.name)) { done.add(f.name); const ch = form.getField(f.name); if (f.value) ch.select(f.value); else ch.clear(); }
+          else if (f.kind === 'radio') { const rg = form.getRadioGroup(f.name); if (f.value) { rg.select(rg.getOptions()[f.idx]); done.add(f.name); } else if (!done.has(f.name) && !fields.some(o => o.kind === 'radio' && o.name === f.name && o.value)) { rg.clear(); done.add(f.name); } }
+        } catch (err) { console.warn('champ', f.name, err); }
       }
     }
     const bytes = await doc.save();
