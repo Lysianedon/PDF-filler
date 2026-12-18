@@ -531,7 +531,9 @@ function onElPointerDown(ev, el, pi, isResize) {
 }
 function editText(d, el, pi, selectAll) {
   const before = snap(), oldText = el.text;
-  d.contentEditable = 'plaintext-only'; d.classList.add('editing'); d.focus();
+  // « plaintext-only » n'existe pas dans les anciennes versions de Firefox : on retombe alors sur l'édition classique
+  try { d.contentEditable = 'plaintext-only'; } catch (e) { d.contentEditable = 'true'; }
+  d.classList.add('editing'); d.focus();
   if (selectAll) { const r = document.createRange(); r.selectNodeContents(d); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
   const done = () => { d.contentEditable = 'false'; d.classList.remove('editing'); el.text = d.textContent; el.h = d.offsetHeight / state.zoom; d.removeEventListener('blur', done);
     // un texte tout juste créé : sa création suffit comme étape d'historique
