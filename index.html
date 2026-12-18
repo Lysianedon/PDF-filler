@@ -707,9 +707,13 @@ async function exportPdf() {
   const btn = $('#btnExport'); btn.disabled = true; toast('Génération du PDF…');
   try {
     const { PDFDocument, StandardFonts } = PDFLib;
-    let doc;
-    if (state.srcPdf) doc = await PDFDocument.load(state.srcPdf, { ignoreEncryption: true });
-    else {
+    let doc, raster = false;
+    if (state.srcPdf) {
+      try { doc = await PDFDocument.load(state.srcPdf, { ignoreEncryption: true }); raster = doc.isEncrypted; } catch (e) { raster = true; }
+    }
+    // PDF protégé (chiffré) : pdf-lib ne peut pas y ajouter de contenu lisible, on repart d'une image haute définition de chaque page
+    if (raster) doc = await rasterDoc();
+    else if (!state.srcPdf) {
       doc = await PDFDocument.create();
       for (const pg of state.pages) { const p = doc.addPage([pg.w, pg.h]); if (pg.bg) { const img = /^data:image\/png/.test(pg.bg) ? await doc.embedPng(dataUrlBytes(pg.bg)) : await doc.embedJpg(dataUrlBytes(await normalizeImage(pg.bg) )); p.drawImage(img, { x: 0, y: 0, width: pg.w, height: pg.h }); } }
     }
@@ -720,7 +724,11 @@ async function exportPdf() {
     const imgCache = new Map();
     const pdfPages = doc.getPages();
     for (let i = 0; i < state.pages.length; i++) {
-      const pg = state.pages[i], p = pdfPages[i]; const H = p.getHeight(), W = p.getWidth();
+      const pg = state.pages[i], p = pdfPages[i];
+      // zone visible de la page (CropBox) : son origine n'est pas toujours en (0,0)
+      const cb = !raster && p.getCropBox ? p.getCropBox() : { x: 0, y: 0, width: p.getWidth(), height: p.getHeight() };
+      const H = cb.height, W = cb.width;
+      if (cb.x || cb.y) p.pushOperators(PDFLib.pushGraphicsState(), PDFLib.concatTransformationMatrix(1, 0, 0, 1, cb.x, cb.y));
       // le rendu à l'écran est basé sur la taille de la page en points ; on ajuste si la page PDF est tournée
       const sx = W / pg.w, sy = H / pg.h;
       for (const el of pg.els) {
@@ -742,6 +750,7 @@ async function exportPdf() {
           if (el.type === 'check') { L(.17, .55, .38, .78); L(.38, .78, .85, .25); } else { L(.2, .2, .8, .8); L(.8, .2, .2, .8); }
         }
       }
+      if (cb.x || cb.y) p.pushOperators(PDFLib.popGraphicsState());
     }
     const bytes = await doc.save();
     await saveFile(fileBase() + '.pdf', new Blob([bytes], { type: 'application/pdf' }));
@@ -749,6 +758,23 @@ async function exportPdf() {
   finally { btn.disabled = false; }
 }
 $('#btnExport').onclick = exportPdf;
+// nouveau PDF dont chaque page est l'image haute définition de la page d'origine (cas des PDF protégés)
+async function rasterDoc() {
+  toast('PDF protégé : export à partir d’une image haute définition de chaque page…', 4000);
+  const { PDFDocument } = PDFLib, out = await PDFDocument.create();
+  const src = await pdfjsLib.getDocument({ data: state.srcPdf.slice(0) }).promise;
+  for (let i = 0; i < state.pages.length; i++) {
+    const pg = state.pages[i], p = out.addPage([pg.w, pg.h]);
+    if (i >= src.numPages) continue;
+    const sp = await src.getPage(i + 1), vp1 = sp.getViewport({ scale: 1 });
+    const vp = sp.getViewport({ scale: Math.min(3, 2600 / Math.max(vp1.width, vp1.height)) });
+    const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    await sp.render({ canvasContext: ctx, viewport: vp }).promise;
+    p.drawImage(await out.embedJpg(dataUrlBytes(c.toDataURL('image/jpeg', 0.92))), { x: 0, y: 0, width: pg.w, height: pg.h });
+  }
+  return out;
+}
 
 /* ---------- projet (.json) ---------- */
 function b64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
