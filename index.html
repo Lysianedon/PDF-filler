@@ -21,7 +21,7 @@
   button.primary:hover{background:#1d4ed8}
   button.danger{color:var(--danger);border-color:#fecaca}
   button:disabled{opacity:.45;cursor:not-allowed}
-  input[type=text],input[type=number],input[type=color],select{font:inherit;border:1px solid var(--border);border-radius:8px;padding:6px 8px;background:#fff;width:100%}
+  input[type=text],input[type=number],input[type=color],input[type=date],select{font:inherit;border:1px solid var(--border);border-radius:8px;padding:6px 8px;background:#fff;width:100%}
   input[type=color]{padding:2px;height:34px}
   label.small{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
 
@@ -191,6 +191,23 @@
         <option value="mono">Monospace (Courier)</option>
       </select>
       <label class="small"><input type="checkbox" id="pBold"> Gras</label>
+      <div id="pDateBox" style="display:none">
+        <label class="small">Date</label>
+        <input type="date" id="pDate">
+        <label class="small">Séparateur</label>
+        <select id="pSep">
+          <option value="/">JJ/MM/AAAA</option>
+          <option value="-">JJ-MM-AAAA</option>
+          <option value=".">JJ.MM.AAAA</option>
+          <option value=" ">JJ MM AAAA</option>
+          <option value="">Aucun (cases déjà tracées)</option>
+        </select>
+        <label class="small">Écart entre jour, mois et année : <b id="pGapV"></b></label>
+        <input type="range" id="pGap" min="0" max="60" step="0.5" style="width:100%">
+      </div>
+      <label class="small">Espacement des caractères : <b id="pLsV"></b></label>
+      <input type="range" id="pLs" min="0" max="25" step="0.25" style="width:100%">
+      <div id="pLsHint" style="color:var(--muted);font-size:12px;line-height:1.35">Pour placer un chiffre ou une lettre par case.</div>
     </div>
     <div id="propsCheck" style="display:none">
       <label class="small">Taille (pt)</label>
@@ -441,8 +458,19 @@ function renderEl(el, pi) {
   d.style.left = el.x * z + 'px'; d.style.top = el.y * z + 'px'; d.style.width = el.w * z + 'px';
   if (el.type === 'text') {
     d.style.fontSize = el.size * z + 'px'; d.style.color = el.color; d.style.fontFamily = FONT_CSS[el.font] || FONT_CSS.sans; d.style.fontWeight = el.bold ? '700' : '400';
-    d.textContent = el.text;
-    d.addEventListener('dblclick', () => editText(d, el, pi));
+    if (el.ls) d.style.letterSpacing = el.ls * z + 'px';
+    if (el.date) {
+      // date découpée en jour / mois / année : l'écart entre les groupes se règle dans le panneau de droite
+      d.style.whiteSpace = 'nowrap'; d.style.width = 'auto'; d.style.minWidth = '20px';
+      dateParts(el).forEach((g, k) => {
+        if (k) { const s = document.createElement('span'); s.textContent = el.sep; s.style.letterSpacing = '0'; s.style.margin = `0 ${(el.gap || 0) / 2 * z}px`; s.style.display = 'inline-block'; if (!el.sep) s.style.width = '0'; d.appendChild(s); }
+        const sp = document.createElement('span'); sp.textContent = g; d.appendChild(sp);
+      });
+      d.addEventListener('dblclick', () => { const i = $('#pDate'); i.focus(); try { i.showPicker(); } catch (e) {} });
+    } else {
+      d.textContent = el.text;
+      d.addEventListener('dblclick', () => editText(d, el, pi));
+    }
   } else if (el.type === 'shape') {
     d.style.height = el.h * z + 'px';
     d.style.background = el.fill || 'transparent';
@@ -481,6 +509,7 @@ function onPagePointerDown(ev, pi) {
   if (t === 'text' || t === 'date') {
     const txt = t === 'date' ? new Date().toLocaleDateString('fr-FR') : 'Texte';
     el = { id: nid(), type: 'text', x: p.x, y: p.y - 6, w: Math.min(200, pg.w - p.x), h: 14, text: txt, size: 11, color: '#111827', font: 'sans', bold: false };
+    if (t === 'date') { const n = new Date(); Object.assign(el, { date: n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0'), sep: '/', gap: 0, ls: 0 }); el.text = dateText(el); }
   } else if (t === 'rect' || t === 'ellipse') {
     const w = t === 'rect' ? 140 : 60, h = t === 'rect' ? 24 : 60;
     el = { id: nid(), type: 'shape', shape: t, x: p.x, y: p.y - h / 2, w: Math.min(w, pg.w - p.x), h, fill: '#ffffff', stroke: '#111827', sw: 0 };
@@ -496,7 +525,7 @@ function onPagePointerDown(ev, pi) {
   pushHist(); pg.els.push(el);
   if (el.type === 'shape') setTool('select'); else renderAll();
   select(pi, el.id); updateDocInfo();
-  if (el.type === 'text') { const d = pagesEl.querySelector(`.el[data-id="${el.id}"]`); if (d) editText(d, el, pi, true); }
+  if (el.type === 'text' && !el.date) { const d = pagesEl.querySelector(`.el[data-id="${el.id}"]`); if (d) editText(d, el, pi, true); }
   if (t === 'place') setTool('select');
 }
 function onElPointerDown(ev, el, pi, isResize) {
@@ -604,7 +633,12 @@ function renderProps() {
   $('#propsShape').style.display = el && el.type === 'shape' ? 'block' : 'none';
   $('#propsCommon').style.display = el ? 'flex' : 'none';
   if (!el) return;
-  if (el.type === 'text') { $('#pSize').value = el.size; $('#pColor').value = el.color; $('#pFont').value = el.font; $('#pBold').checked = !!el.bold; }
+  if (el.type === 'text') {
+    $('#pSize').value = el.size; $('#pColor').value = el.color; $('#pFont').value = el.font; $('#pBold').checked = !!el.bold;
+    $('#pLs').value = el.ls || 0; $('#pLsV').textContent = (el.ls || 0) + ' pt';
+    $('#pDateBox').style.display = el.date ? 'block' : 'none';
+    if (el.date) { $('#pDate').value = el.date; $('#pSep').value = el.sep; $('#pGap').value = el.gap || 0; $('#pGapV').textContent = (el.gap || 0) + ' pt'; }
+  }
   if (el.type === 'check' || el.type === 'cross') { $('#cSize').value = Math.round(el.w); $('#cColor').value = el.color; }
   if (el.type === 'image') $('#iWidth').value = Math.round(el.w);
   if (el.type === 'shape') { $('#sFill').value = el.fill || '#ffffff'; $('#sNoFill').checked = !el.fill; $('#sStroke').value = el.stroke; $('#sWidth').value = el.sw; }
@@ -619,6 +653,10 @@ bindProp('#pSize', (el, e) => { el.size = +e.target.value || 11; });
 bindProp('#pColor', (el, e) => { el.color = e.target.value; });
 bindProp('#pFont', (el, e) => { el.font = e.target.value; }, true);
 bindProp('#pBold', (el, e) => { el.bold = e.target.checked; }, true);
+bindProp('#pLs', (el, e) => { el.ls = +e.target.value || 0; $('#pLsV').textContent = el.ls + ' pt'; });
+bindProp('#pDate', (el, e) => { if (el.date && e.target.value) { el.date = e.target.value; el.text = dateText(el); } }, true);
+bindProp('#pSep', (el, e) => { if (el.date) { el.sep = e.target.value; el.text = dateText(el); } }, true);
+bindProp('#pGap', (el, e) => { if (el.date) { el.gap = +e.target.value || 0; $('#pGapV').textContent = el.gap + ' pt'; } });
 bindProp('#cSize', (el, e) => { el.w = +e.target.value || 14; });
 bindProp('#cColor', (el, e) => { el.color = e.target.value; });
 bindProp('#sFill', (el, e) => { el.fill = e.target.value; });
@@ -699,8 +737,17 @@ $('#sigUse').onclick = async () => {
 /* ---------- export PDF ---------- */
 function dataUrlBytes(u) { const b = atob(u.split(',')[1]); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
 function hexRgb(h) { const n = parseInt(h.slice(1), 16); return PDFLib.rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); }
-function wrapText(font, text, size, maxW) {
-  const out = []; for (const para of String(text).split('\n')) { let line = ''; for (const word of para.split(' ')) { const t = line ? line + ' ' + word : word; if (font.widthOfTextAtSize(t, size) <= maxW || !line) line = t; else { out.push(line); line = word; } } out.push(line); } return out;
+function dateParts(el) { const [y, m, d] = String(el.date).split('-'); return [d, m, y]; }
+function dateText(el) { return dateParts(el).join(el.sep); }
+// texte avec espacement des caractères : dessiné lettre par lettre, comme à l'écran (letter-spacing)
+function drawSpaced(p, str, x, y, size, font, color, ls) {
+  if (!ls) { p.drawText(str, { x, y, size, font, color }); return x + font.widthOfTextAtSize(str, size); }
+  for (const ch of str) { p.drawText(ch, { x, y, size, font, color }); x += font.widthOfTextAtSize(ch, size) + ls; }
+  return x;
+}
+function wrapText(font, text, size, maxW, ls) {
+  const width = t => font.widthOfTextAtSize(t, size) + (ls || 0) * [...t].length;
+  const out = []; for (const para of String(text).split('\n')) { let line = ''; for (const word of para.split(' ')) { const t = line ? line + ' ' + word : word; if (width(t) <= maxW || !line) line = t; else { out.push(line); line = word; } } out.push(line); } return out;
 }
 function safeText(font, t) { try { font.encodeText(t); return t; } catch (e) { return t.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\x20-\x7E]/g, '?'); } }
 async function exportPdf() {
@@ -740,8 +787,18 @@ async function exportPdf() {
       for (const el of pg.els) {
         if (el.type === 'text') {
           const font = await getFont(el.font, el.bold); const size = el.size; const lh = size * 1.25;
-          const lines = wrapText(font, safeText(font, el.text), size, el.w - 4);
-          lines.forEach((ln, k) => p.drawText(ln, { x: (el.x + 2) * sx, y: H - (el.y + 1 + size * 0.95 + k * lh) * sy, size, font, color: hexRgb(el.color) }));
+          const color = hexRgb(el.color), ls = el.ls || 0;
+          if (el.date) {
+            // jour, mois, année et séparateurs : mêmes écarts qu'à l'écran
+            let x = (el.x + 2) * sx; const y = H - (el.y + 1 + size * 0.95) * sy;
+            dateParts(el).forEach((g, k) => {
+              if (k) { x += (el.gap || 0) / 2; if (el.sep) x = drawSpaced(p, el.sep, x, y, size, font, color, 0); x += (el.gap || 0) / 2; }
+              x = drawSpaced(p, safeText(font, g), x, y, size, font, color, ls);
+            });
+          } else {
+            const lines = wrapText(font, safeText(font, el.text), size, el.w - 4, ls);
+            lines.forEach((ln, k) => drawSpaced(p, ln, (el.x + 2) * sx, H - (el.y + 1 + size * 0.95 + k * lh) * sy, size, font, color, ls));
+          }
         } else if (el.type === 'shape') {
           const o = { color: el.fill ? hexRgb(el.fill) : undefined, borderColor: el.sw ? hexRgb(el.stroke) : undefined, borderWidth: el.sw || 0 };
           if (el.shape === 'ellipse') p.drawEllipse({ x: (el.x + el.w / 2) * sx, y: H - (el.y + el.h / 2) * sy, xScale: el.w / 2 * sx, yScale: el.h / 2 * sy, ...o });

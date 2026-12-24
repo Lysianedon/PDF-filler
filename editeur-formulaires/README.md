@@ -8,6 +8,7 @@ Tout se passe dans le navigateur : aucun document n'est envoyé sur un serveur.
 
 - Ouverture de PDF multipages ou d'images (PNG, JPG), par bouton ou glisser-déposer
 - Texte, date, case cochée, croix, dessin libre
+- Date : choix de la date, du séparateur (/, -, ., espace ou aucun) et de l'écart entre jour, mois et année ; espacement des caractères réglable sur tous les textes (un chiffre par case)
 - Formes : rectangle et ellipse, avec couleur de remplissage (ou sans), couleur et épaisseur de bordure. Un rectangle blanc permet de cacher une valeur déjà écrite et de poser un nouveau texte par-dessus
 - Signature dessinée, tapée ou importée (fond blanc rendu transparent), avec une bibliothèque de signatures mémorisée dans le navigateur
 - Ajout et redimensionnement d'images
