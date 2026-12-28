@@ -48,10 +48,12 @@
   /* workspace */
   #workspace{flex:1;overflow:auto;padding:28px;position:relative}
   #pages{display:flex;flex-direction:column;align-items:center;gap:28px;min-height:100%}
-  .page{position:relative;background:#fff center/100% 100% no-repeat;box-shadow:0 1px 3px rgba(0,0,0,.12),0 8px 24px rgba(0,0,0,.08);flex:none;touch-action:none;user-select:none}
+  .page{position:relative;background:#fff center/100% 100% no-repeat;box-shadow:0 1px 3px rgba(0,0,0,.12),0 8px 24px rgba(0,0,0,.08);flex:none;touch-action:pan-x pan-y pinch-zoom;user-select:none}
+  /* mobile : un doigt sur la page la fait défiler ; seuls les éléments et le dessin libre captent le toucher */
+  body.drawing .page{touch-action:none}
   .page.tool-place{cursor:crosshair}
   .page .pnum{position:absolute;right:0;top:-20px;font-size:11px;color:var(--muted)}
-  .el{position:absolute;cursor:move;outline:1px dashed transparent}
+  .el{position:absolute;cursor:move;outline:1px dashed transparent;touch-action:none}
   .el:hover{outline-color:#93c5fd}
   .el.selected{outline:2px solid var(--accent)}
   .el .rs{display:none;position:absolute;right:-6px;bottom:-6px;width:12px;height:12px;background:#fff;border:2px solid var(--accent);border-radius:3px;cursor:nwse-resize}
@@ -615,7 +617,7 @@ function makeDrawLayer(pg, pi) {
 
 /* ---------- outils ---------- */
 function setTool(t) {
-  state.tool = t; document.querySelectorAll('aside.tools [data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === t));
+  state.tool = t; document.body.classList.toggle('drawing', t === 'draw'); document.querySelectorAll('aside.tools [data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === t));
   if (t !== 'place') state.pending = null;
   renderAll();
   if (t === 'draw') toast('Dessinez sur la page : chaque tracé devient un élément déplaçable après une courte pause.');
