@@ -77,6 +77,7 @@
   aside.props{width:260px;background:var(--panel);border-left:1px solid var(--border);padding:14px;overflow:auto}
   aside.props h3{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:14px 0 8px}
   aside.props h3:first-child{margin-top:0}
+  aside.props .props-extra>h3:first-child{margin-top:14px}
   .siglib{display:grid;grid-template-columns:1fr 1fr;gap:8px}
   .siglib .s{border:1px solid var(--border);border-radius:8px;padding:6px;background:#fff;cursor:pointer;position:relative;aspect-ratio:2/1;display:flex;align-items:center;justify-content:center}
   .siglib .s:hover{border-color:var(--accent)}
@@ -107,13 +108,40 @@
   .kbd{font-family:ui-monospace,monospace;background:#f3f4f6;border:1px solid var(--border);border-radius:4px;padding:0 4px;font-size:11px}
   .sheet-close{display:none}
   @media (max-width:900px){aside.props{display:none} aside.tools{width:56px;padding:8px} aside.tools button span, aside.tools .section{display:none} aside.tools button{justify-content:center;padding:9px}}
-  /* mobile : les propriétés de l'élément sélectionné s'ouvrent dans un volet en bas de l'écran (l'affichage ordinateur ne change pas) */
+  /* ===== mobile (≤ 900 px) : mode édition compact. Rien ici ne s'applique sur ordinateur. ===== */
+  .m-only{display:none}
   @media (max-width:900px){
-    body.has-sel aside.props{display:block;position:fixed;left:56px;right:0;bottom:0;width:auto;max-height:48vh;overflow:auto;z-index:60;border-left:none;border-top:1px solid var(--border);border-radius:16px 16px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.15);padding:6px 16px calc(16px + env(safe-area-inset-bottom))}
-    body.has-sel aside.props h3:first-child{display:flex;align-items:center;justify-content:space-between;position:sticky;top:-6px;background:var(--panel);margin:0 -16px 6px;padding:10px 16px 6px;z-index:1}
-    .sheet-close{display:flex;align-items:center;justify-content:center;width:32px;height:32px;border:none;border-radius:50%;background:#f1f5f9;font-size:15px;cursor:pointer;color:inherit}
+    /* barre du haut sur une seule ligne, icônes seules, défilable */
+    body>header{flex-wrap:nowrap;overflow-x:auto;gap:6px;padding:6px 8px;scrollbar-width:none}
+    body>header::-webkit-scrollbar{display:none}
+    body>header h1{font-size:0;margin:0 2px 0 0;gap:0}
+    body>header button{flex:none;padding:7px 9px}
+    body>header button span{display:none}
+    body>header button:not(:has(svg)) span{display:inline;font-size:13px}
+    body>header .docname{flex:1 1 110px;min-width:110px;padding:0 4px}
+    body>header .docname input{width:100%;min-width:0}
+    body>header .docname svg{display:none}
+    body>header .spacer,#zoomLbl{display:none}
+    /* volet des propriétés : compact (libellé à gauche, réglage à droite), repliable, masqué pendant un déplacement */
+    body.has-sel aside.props{display:block;position:fixed;left:56px;right:0;bottom:0;width:auto;max-height:38vh;overflow:auto;z-index:60;border-left:none;border-top:1px solid var(--border);border-radius:14px 14px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.15);padding:0 12px calc(10px + env(safe-area-inset-bottom));transition:transform .18s ease}
+    body.has-sel aside.props h3:first-child{display:flex;align-items:center;gap:8px;position:sticky;top:0;background:var(--panel);margin:0 -12px 4px;padding:8px 12px 6px;z-index:1;cursor:pointer}
+    body.has-sel aside.props h3:first-child::before{content:'';position:absolute;left:50%;top:4px;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:#cbd5e1}
+    body.has-sel aside.props h3:first-child::after{content:'▾';order:1;margin-left:auto;font-size:14px;color:var(--muted)}
+    body.sheet-min aside.props h3:first-child::after{content:'▴'}
+    body.sheet-min aside.props{max-height:46px;overflow:hidden}
+    body.dragging aside.props{transform:translateY(105%)}
+    .sheet-close{display:flex;order:2;align-items:center;justify-content:center;width:30px;height:30px;border:none;border-radius:50%;background:#f1f5f9;font-size:14px;cursor:pointer;color:inherit;flex:none}
+    .m-only{display:block}
     aside.props .props-extra{display:none}
-    body.has-sel #workspace{padding-bottom:52vh}
+    #propsText:not([style*="none"]),#propsCheck:not([style*="none"]),#propsShape:not([style*="none"]),#propsImage:not([style*="none"]),#pDateBox:not([style*="none"]){display:grid!important;grid-template-columns:92px minmax(0,1fr);gap:6px 10px;align-items:center}
+    aside.props label.small{margin:0;font-size:12px}
+    aside.props label.small:has(input[type=checkbox]),#pDateBox,#pLsHint,aside.props .m-only,#propsImage .row2{grid-column:1/-1}
+    aside.props input,aside.props select{font-size:16px;padding:5px 8px}
+    aside.props input[type=color]{height:32px;padding:2px 4px}
+    #propsCommon{margin-top:8px!important}
+    body.has-sel #workspace{padding-bottom:40vh}
+    /* poignée de redimensionnement plus facile à attraper au doigt */
+    .el .rs{width:18px;height:18px;right:-10px;bottom:-10px;border-radius:5px}
   }
 </style>
 </head>
@@ -191,6 +219,7 @@
     <h3>Élément sélectionné<button class="sheet-close" id="btnSheetClose" title="Fermer" aria-label="Fermer">✕</button></h3>
     <div id="propsNone" class="hint">Cliquez sur un élément pour modifier ses propriétés. Double-clic sur un texte pour l'éditer. <span class="kbd">Suppr</span> pour supprimer, flèches pour déplacer.</div>
     <div id="propsText" style="display:none">
+      <button class="m-only" id="btnEditText" type="button">Modifier le texte</button>
       <label class="small">Taille (pt)</label>
       <input type="number" id="pSize" min="5" max="72" step="1">
       <label class="small">Couleur</label>
@@ -502,6 +531,19 @@ function renderEl(el, pi) {
   d.addEventListener('pointerdown', ev => onElPointerDown(ev, el, pi, ev.target === rs));
   return d;
 }
+const isMobile = () => window.matchMedia('(max-width:900px)').matches;
+// mobile : le volet s'ouvre sous le doigt ; le « clic » qui suit le toucher ne doit pas actionner un réglage du volet
+let sheetOpenedAt = 0;
+document.querySelector('aside.props').addEventListener('click', e => { if (isMobile() && Date.now() - sheetOpenedAt < 500) { e.preventDefault(); e.stopPropagation(); } }, true);
+// mobile : fait défiler pour que l'élément sélectionné reste visible au-dessus du volet
+function keepVisible(id) {
+  if (!isMobile()) return;
+  requestAnimationFrame(() => {
+    const d = pagesEl.querySelector(`.el[data-id="${id}"]`), sheet = document.querySelector('aside.props'); if (!d) return;
+    const r = d.getBoundingClientRect(), wr = ws.getBoundingClientRect(), limit = sheet.getBoundingClientRect().top - 16;
+    if (r.bottom > limit || r.top < wr.top + 8) ws.scrollBy({ top: r.top - (wr.top + (limit - wr.top) / 3), behavior: 'smooth' });
+  });
+}
 function getEl(pi, id) { return state.pages[pi].els.find(e => e.id === id); }
 function select(pi, id) { state.sel = id ? { pi, id } : null; document.querySelectorAll('.el.selected').forEach(e => e.classList.remove('selected')); if (id) { const d = pagesEl.querySelector(`.el[data-id="${id}"]`); if (d) d.classList.add('selected'); } renderProps(); }
 
@@ -537,7 +579,7 @@ function onPagePointerDown(ev, pi) {
   ev.preventDefault(); // garde le focus sur le nouveau texte (le clic ne doit pas le lui retirer)
   pushHist(); pg.els.push(el);
   if (el.type === 'shape') setTool('select'); else renderAll();
-  select(pi, el.id); updateDocInfo();
+  select(pi, el.id); updateDocInfo(); keepVisible(el.id);
   if (el.type === 'text' && !el.date) { const d = pagesEl.querySelector(`.el[data-id="${el.id}"]`); if (d) editText(d, el, pi, true); }
   if (t === 'place') setTool('select');
 }
@@ -552,6 +594,7 @@ function onElPointerDown(ev, el, pi, isResize) {
   const d = pagesEl.querySelector(`.el[data-id="${el.id}"]`); const pg = state.pages[pi];
   const move = e => {
     const dx = (e.clientX - start.x) / z, dy = (e.clientY - start.y) / z;
+    if (!document.body.classList.contains('dragging') && Math.abs(dx) + Math.abs(dy) > 2 / z) document.body.classList.add('dragging');
     if (isResize) {
       if (el.type === 'image') { const lock = $('#iLock').checked; el.w = Math.max(8, start.ew + dx); el.h = lock ? el.w * start.eh / start.ew : Math.max(8, start.eh + dy); d.style.width = el.w * z + 'px'; d.style.height = el.h * z + 'px'; }
       else if (el.type === 'text') { el.w = Math.max(20, start.ew + dx); d.style.width = el.w * z + 'px'; }
@@ -566,7 +609,8 @@ function onElPointerDown(ev, el, pi, isResize) {
     document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up);
     const changed = el.x !== start.ex || el.y !== start.ey || el.w !== start.ew || ((el.type === 'image' || el.type === 'shape') && el.h !== start.eh);
     if (el.type === 'text') el.h = d.offsetHeight / z;
-    if (changed) commit(before);
+    document.body.classList.remove('dragging');
+    if (changed) commit(before); else keepVisible(el.id);
     renderProps();
   };
   document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
@@ -639,6 +683,7 @@ function startPlacing(p) { if (!state.pages.length) { newBlank(); } state.pendin
 /* ---------- panneau propriétés ---------- */
 function renderProps() {
   const el = state.sel && getEl(state.sel.pi, state.sel.id);
+  if (el && !document.body.classList.contains('has-sel')) sheetOpenedAt = Date.now();
   document.body.classList.toggle('has-sel', !!el);
   $('#propsNone').style.display = el ? 'none' : 'block';
   $('#propsText').style.display = el && el.type === 'text' ? 'block' : 'none';
@@ -651,6 +696,7 @@ function renderProps() {
     $('#pSize').value = el.size; $('#pColor').value = el.color; $('#pFont').value = el.font; $('#pBold').checked = !!el.bold;
     $('#pLs').value = el.ls || 0; $('#pLsV').textContent = (el.ls || 0) + ' pt';
     $('#pDateBox').style.display = el.date ? 'block' : 'none';
+    $('#btnEditText').style.display = el.date ? 'none' : '';
     if (el.date) { $('#pDate').value = el.date; $('#pSep').value = el.sep; $('#pGap').value = el.gap || 0; $('#pGapV').textContent = (el.gap || 0) + ' pt'; }
   }
   if (el.type === 'check' || el.type === 'cross') { $('#cSize').value = Math.round(el.w); $('#cColor').value = el.color; }
@@ -678,7 +724,10 @@ bindProp('#sNoFill', (el, e) => { el.fill = e.target.checked ? null : $('#sFill'
 bindProp('#sStroke', (el, e) => { el.stroke = e.target.value; });
 bindProp('#sWidth', (el, e) => { el.sw = Math.max(0, +e.target.value || 0); });
 bindProp('#iWidth', (el, e) => { const nw = +e.target.value || el.w; if ($('#iLock').checked) el.h = el.h * nw / el.w; el.w = nw; });
-$('#btnSheetClose').onclick = () => select(0, null);
+$('#btnSheetClose').onclick = ev => { ev.stopPropagation(); select(0, null); };
+// mobile : toucher l'en-tête du volet le replie ou le déplie
+document.querySelector('aside.props h3').addEventListener('click', () => { if (isMobile()) document.body.classList.toggle('sheet-min'); });
+$('#btnEditText').onclick = () => { if (!state.sel) return; const el = selEl(); const d = pagesEl.querySelector(`.el[data-id="${state.sel.id}"]`); if (el && d && !el.date) editText(d, el, state.sel.pi); else if (el && el.date) { const i = $('#pDate'); i.focus(); try { i.showPicker(); } catch (e) {} } };
 $('#btnUndo').onclick = undo; $('#btnRedo').onclick = redo;
 $('#btnDel').onclick = deleteSel; $('#btnDup').onclick = dupSel;
 
