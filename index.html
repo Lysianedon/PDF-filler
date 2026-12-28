@@ -105,7 +105,16 @@
   #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:60;max-width:90vw}
   #toast.show{opacity:1}
   .kbd{font-family:ui-monospace,monospace;background:#f3f4f6;border:1px solid var(--border);border-radius:4px;padding:0 4px;font-size:11px}
+  .sheet-close{display:none}
   @media (max-width:900px){aside.props{display:none} aside.tools{width:56px;padding:8px} aside.tools button span, aside.tools .section{display:none} aside.tools button{justify-content:center;padding:9px}}
+  /* mobile : les propriétés de l'élément sélectionné s'ouvrent dans un volet en bas de l'écran (l'affichage ordinateur ne change pas) */
+  @media (max-width:900px){
+    body.has-sel aside.props{display:block;position:fixed;left:56px;right:0;bottom:0;width:auto;max-height:48vh;overflow:auto;z-index:60;border-left:none;border-top:1px solid var(--border);border-radius:16px 16px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.15);padding:6px 16px calc(16px + env(safe-area-inset-bottom))}
+    body.has-sel aside.props h3:first-child{display:flex;align-items:center;justify-content:space-between;position:sticky;top:-6px;background:var(--panel);margin:0 -16px 6px;padding:10px 16px 6px;z-index:1}
+    .sheet-close{display:flex;align-items:center;justify-content:center;width:32px;height:32px;border:none;border-radius:50%;background:#f1f5f9;font-size:15px;cursor:pointer;color:inherit}
+    aside.props .props-extra{display:none}
+    body.has-sel #workspace{padding-bottom:52vh}
+  }
 </style>
 </head>
 <body>
@@ -179,7 +188,7 @@
   </div>
 
   <aside class="props">
-    <h3>Élément sélectionné</h3>
+    <h3>Élément sélectionné<button class="sheet-close" id="btnSheetClose" title="Fermer" aria-label="Fermer">✕</button></h3>
     <div id="propsNone" class="hint">Cliquez sur un élément pour modifier ses propriétés. Double-clic sur un texte pour l'éditer. <span class="kbd">Suppr</span> pour supprimer, flèches pour déplacer.</div>
     <div id="propsText" style="display:none">
       <label class="small">Taille (pt)</label>
@@ -236,12 +245,14 @@
       <button id="btnDel" class="danger">Supprimer</button>
     </div>
 
+    <div class="props-extra">
     <h3>Mes signatures</h3>
     <div id="siglib" class="siglib"></div>
     <div id="siglibEmpty" class="hint">Aucune signature enregistrée. Créez-en une avec le bouton « Signature » et cochez « Enregistrer ».</div>
 
     <h3>Document</h3>
     <div class="hint" id="docinfo">Aucun document ouvert.</div>
+    </div>
   </aside>
 </main>
 
@@ -628,6 +639,7 @@ function startPlacing(p) { if (!state.pages.length) { newBlank(); } state.pendin
 /* ---------- panneau propriétés ---------- */
 function renderProps() {
   const el = state.sel && getEl(state.sel.pi, state.sel.id);
+  document.body.classList.toggle('has-sel', !!el);
   $('#propsNone').style.display = el ? 'none' : 'block';
   $('#propsText').style.display = el && el.type === 'text' ? 'block' : 'none';
   $('#propsCheck').style.display = el && (el.type === 'check' || el.type === 'cross') ? 'block' : 'none';
@@ -666,6 +678,7 @@ bindProp('#sNoFill', (el, e) => { el.fill = e.target.checked ? null : $('#sFill'
 bindProp('#sStroke', (el, e) => { el.stroke = e.target.value; });
 bindProp('#sWidth', (el, e) => { el.sw = Math.max(0, +e.target.value || 0); });
 bindProp('#iWidth', (el, e) => { const nw = +e.target.value || el.w; if ($('#iLock').checked) el.h = el.h * nw / el.w; el.w = nw; });
+$('#btnSheetClose').onclick = () => select(0, null);
 $('#btnUndo').onclick = undo; $('#btnRedo').onclick = redo;
 $('#btnDel').onclick = deleteSel; $('#btnDup').onclick = dupSel;
 
